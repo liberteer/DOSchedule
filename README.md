@@ -4,6 +4,8 @@
 
 ![DOSchedule's main list: today's tasks, events and notes on one screen](promo%20images/DOSchedule%20screenshot%201%20-%20main%20task%20window.png)
 
+**New in 1.2.0:** the All Tasks screen. Type `x` and press Enter to see every task in one list, even those without a date.
+
 ## Features
 
 * **Everything on one screen.** Tasks, events, and notes sit together in one tidy list.

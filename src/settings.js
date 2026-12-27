@@ -11,6 +11,7 @@ const SCREEN_CHOICES = [
   { value: 'main', label: 'Main list', desc: 'Start on today\'s list of tasks, events and notes.' },
   { value: 'month', label: 'Month calendar', desc: 'Start on the month calendar.' },
   { value: 'week', label: 'Week calendar', desc: 'Start on the week calendar.' },
+  { value: 'tasks', label: 'All Tasks', desc: 'Start on the list of every task, with or without a date.' },
 ];
 
 const NOTE_CHOICES = [

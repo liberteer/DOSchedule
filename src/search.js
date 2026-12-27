@@ -4,7 +4,7 @@
 //     (the letter đ is not an accent mark, so it gets its own rule: đ = d)
 //   - every word you type must occur, in any order
 //   - finished tasks and past events are included: finding old things is the point
-//   - newest day first; at most `limit` results are returned, `total` says how many matched
+//   - newest day first, tasks without a date last; at most `limit` results are returned, `total` says how many matched
 
 const { timeLabel } = require('./entry');
 
@@ -28,7 +28,7 @@ function searchEntries(entries, query, limit = 200) {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return { results: [], total: 0 };
   const hits = entries.filter((e) => e.kind !== 'raw' && words.every((w) => haystack(e).includes(w)));
-  hits.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)
+  hits.sort((a, b) => ((a.date || '') < (b.date || '') ? 1 : (a.date || '') > (b.date || '') ? -1 : 0)
     || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.priority - a.priority || a.id - b.id);
   return { results: hits.slice(0, limit), total: hits.length };
 }

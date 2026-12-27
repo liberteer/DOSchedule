@@ -16,6 +16,7 @@ const { welcomeLines } = require('./ui-welcome');
 const { isDeadlineTask, isDoneOn, withTime } = require('./entry');
 const { bodyMonth, layout, MIN_W_MONTH, MIN_H_MONTH } = require('./ui-month');
 const { bodyWeek, MIN_W_WEEK, MIN_H_WEEK } = require('./ui-week');
+const { bodyTasks } = require('./ui-tasks');
 
 const MIN_W = 50;
 const MIN_H = 14;
@@ -43,17 +44,17 @@ function helpLines(app) {
   return [
     ['HELP - press any key to close', '1;97'],
     ['ADD (command line at the bottom, Enter saves)', '1;93'],
-    ['  x text  task     x!!! text  priority: !  !!  !!!', '37'],
+    ['  x text  task     x!!! text  priority: !  !!  !!!     x alone  All Tasks', '37'],
     ['  o text  event (with a time: o text 14:30-15:30)    - text  note', '37'],
     ['  x text >fri @wed,thu   deadline Fri, work Wed + Thu   (@2d = 2 days before)', '37'],
-    ['DATES (anywhere in the text; none = today, or the calendar\'s selected day)', '1;93'],
+    ['DATES (anywhere; none = today, the calendar\'s day; All Tasks: no date)', '1;93'],
     ['  14.3.2026   3/14/26   2026-03-14   march 14 2026   14 march', '37'],
     ['  today   tomorrow   in 3 days   in 2 weeks', '37'],
     ['KEYS', '1;93'],
-    ['  Tab / Shift+Tab       next / previous screen: list, month, week', '37'],
+    ['  Tab / Shift+Tab       next / previous screen: list, month, week, All Tasks', '37'],
     ['  Enter (empty line)    tick task / mark event ø   (month: open the day)', '37'],
     ['  F2 or Ctrl+E edit    Del or Ctrl+D delete    Esc clear / back    Ctrl+Q quit', '37'],
-    ['  List:   Up/Down select          PgUp/PgDn  jump 5', '37'],
+    ['  List:   Up/Down select          PgUp/PgDn  jump 5    All Tasks: ←→ view', '37'],
     ['  Month:  Arrows move day         PgUp/PgDn  month     Ctrl+T today', '37'],
     ['  Week:   Left/Right day          Up/Down  entry       PgUp/PgDn week', '37'],
     ['MARKERS  [ ] task  [x] done  o event  ø passed  - note   cells: • ■ x o ø', '1;93'],
@@ -76,11 +77,12 @@ function statusLine(app, today, w) {
     return sty(fit(`Delete ${what}?  y = yes, any other key = no`, w), '1;93');
   }
   if (app.msg) return sty(fit(app.msg.text, w), app.msg.level === 'err' ? '1;91' : '1;92');
+  if (app.asksForTasks()) return sty(fit('Enter = open All Tasks, or go on typing a new one', w), '36');
   if (app.buf.length) {
     const r = parseInput(app.text, today, app.defaultDate());
     if (r.ok) {
       const pri = r.priority ? ` ${'!'.repeat(r.priority)}` : '';
-      const when = `${dateLabel(r.date, today, true)} (${r.date} ${fullWeekday(r.date).slice(0, 3)})`;
+      const when = !r.date ? 'no date' : `${dateLabel(r.date, today, true)} (${r.date} ${fullWeekday(r.date).slice(0, 3)})`;
       const work = r.work.length ? ` | work ${r.work.map((d) => shortDay(d, r.date)).join(', ')}` : '';
       const at = r.time ? ` | at ${r.time}${r.end ? `-${r.end}` : ''}` : '';
       const tip = r.timeIgnored ? ' (a time only works on events: start with o)' : '';
@@ -88,9 +90,10 @@ function statusLine(app, today, w) {
     }
     return sty(fit(r.error, w), r.code === 'date' || r.code === 'time' ? '1;91' : '90');
   }
-  if (app.screen !== 'main') {
+  if (app.onCalendar()) {
     return sty(fit(`Adding to ${longDate(app.calDate)}:  x task   o event   - note   ! priority`, w), '90');
   }
+  if (app.screen === 'tasks') return sty(fit('x task without a date   x task >fri   Ctrl+T move to today', w), '90');
   return sty(fit('x task   o event   - note   ! priority   date at the end, e.g.  o Dentist 14.3.2026', w), '90');
 }
 
@@ -119,7 +122,7 @@ function bodyMain(app, view, Wc, B) {
 }
 
 const MIN_SIZE = {
-  main: [MIN_W, MIN_H], month: [MIN_W_MONTH, MIN_H_MONTH], week: [MIN_W_WEEK, MIN_H_WEEK], options: [MIN_W, MIN_H],
+  main: [MIN_W, MIN_H], month: [MIN_W_MONTH, MIN_H_MONTH], week: [MIN_W_WEEK, MIN_H_WEEK], tasks: [MIN_W, MIN_H], options: [MIN_W, MIN_H],
 };
 
 function drawFrame(app, W, H) {
@@ -129,6 +132,7 @@ function drawFrame(app, W, H) {
   app.needsClear = false;
   const month = app.screen === 'month';
   const week = app.screen === 'week';
+  const tasks = app.screen === 'tasks';
   const options = app.screen === 'options';
   const [minW, minH] = MIN_SIZE[app.screen];
   if (W < minW || H < minH) {
@@ -153,6 +157,8 @@ function drawFrame(app, W, H) {
     body = bodyMonth(app, Wc, B, today);
   } else if (week) {
     body = bodyWeek(app, Wc, B, today);
+  } else if (tasks) {
+    body = bodyTasks(app, Wc, B);
   } else {
     body = bodyMain(app, app.view(), Wc, B);
   }
@@ -169,7 +175,7 @@ function drawFrame(app, W, H) {
     const range = weekRangeLabel(weekStart(app.calDate));
     return [` ◄ Week ${isoWeek(app.calDate)}  ${range} ► `, ` ◄ ${range} ► `];
   };
-  const crumbs = month ? [` ◄ ${MONTH_FULL[m - 1]} ${y} ► `] : week ? weekCrumbs() : options ? [' Options '] : [''];
+  const crumbs = month ? [` ◄ ${MONTH_FULL[m - 1]} ${y} ► `] : week ? weekCrumbs() : tasks ? [' All Tasks '] : options ? [' Options '] : [''];
   const crumb = crumbs.find((c) => len(c) <= room) || '';
   const fill = Array(Math.max(0, room - len(crumb))).fill('═');
   const fillStart = 2 + len(title) + len(crumb);
@@ -202,7 +208,8 @@ function drawFrame(app, W, H) {
   else if (month && app.calFocus === 'day') items = ['↑↓ select', 'Enter tick', 'F10 options', '/ find', 'F2 edit', 'Del delete', 'Esc back', 'Tab next', '? help'];
   else if (month) items = ['Arrows day', 'PgUp/PgDn month', 'F10 options', '/ find', 'Enter open day', 'Ctrl+T today', 'Tab next', '? help'];
   else if (week) items = ['←→ day', '↑↓ entry', 'PgUp/PgDn week', 'Enter tick', 'F10 options', '/ find', 'F2 edit', 'Del delete', 'Tab next', '? help'];
-  else items = ['↑↓ select', 'Enter tick/add', 'F10 options', '/ find', 'F2 edit', 'Del delete', 'Tab next', '? help', 'Ctrl+Q quit'];
+  else if (tasks) items = ['↑↓ select', '←→ view', 'Enter tick/add', 'F10 options', '/ find', 'F2 edit', 'Del delete', 'Ctrl+T today', 'Esc back', 'Tab next', '? help'];
+  else items = ['↑↓ select', 'Enter tick/add', 'F10 options', '/ find', 'F2 edit', 'Del delete', 'Tab next', '? help', 'x All Tasks', 'Ctrl+Q quit'];
   let hints = '';
   for (const item of items) {
     const next = hints ? `${hints}  ${item}` : ` ${item}`;

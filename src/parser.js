@@ -16,7 +16,8 @@ const SYMBOLS = { task: 'x', event: 'o', note: '-' };
 //   contains a time that was left as plain text (only events take times).
 //   date = the day it lands on (a task's deadline); work = earlier work days (deadline tasks).
 // defaultDate: where an entry lands when the text has no date (today on the main screen,
-// the highlighted day on the calendar). Relative words ("tomorrow") always count from today.
+// the highlighted day on the calendar; null on the All Tasks screen: a task then has no date, while an event
+// or note still needs a day and lands on today). Relative words ("tomorrow") always count from today.
 function parseInput(line, today, defaultDate = today) {
   const m = /^\s*([xXoO-])(?=[\s!]|$)\s*(!*)\s*(.*)$/.exec(line);
   if (!m) {
@@ -51,7 +52,7 @@ function parseInput(line, today, defaultDate = today) {
   // A task or note that looks like it has a time: it is NOT used, so tell the user (preview + message).
   const timeIgnored = kind !== 'event' && Boolean(extractTime(text).time);
   return {
-    ok: true, kind, priority, text, date: date || defaultDate, work: sched.work, time, end, timeIgnored,
+    ok: true, kind, priority, text, date: date || defaultDate || (kind === 'task' ? null : today), work: sched.work, time, end, timeIgnored,
     explicit: Boolean(date),
   };
 }

@@ -1,5 +1,5 @@
 'use strict';
-// UI-independent state + key handling for all screens (main list, month calendar).
+// UI-independent state + key handling for all screens (main list, calendars, All Tasks).
 
 const { todayISO, addDays, addMonths, dateLabel, longDate } = require('./dates');
 const { searchEntries } = require('./search');
@@ -12,17 +12,20 @@ const { Store } = require('./store');
 const { writePointer } = require('./datadir');
 const { shortDay } = require('./dates');
 
-const SCREENS = ['main', 'month', 'week'];   // Tab cycles through these
+const SCREENS = ['main', 'month', 'week', 'tasks'];   // Tab cycles through these
+const TASK_VIEWS = ['By date', 'By priority', 'Done'];   // the All Tasks screen: Left / Right goes through these
 
 // Is this task part of today's list? Open tasks dated today or earlier, plain tasks done today,
 // and open deadline tasks on one of their work days (or from the deadline on). A finished
 // deadline task is not listed again: its completion day is not stored.
 const onToday = (e, today) => {
+  if (!e.date) return false;                      // no date yet: only on the All Tasks screen
   if (isDeadlineTask(e)) return !e.done && (e.date <= today || e.work.includes(today));
   return e.date <= today && (!e.done || e.date === today);
 };
 
-const cmpDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+const dateKey = (e) => e.date || '';               // tasks without a date sort first
+const cmpDate = (a, b) => (dateKey(a) < dateKey(b) ? -1 : dateKey(a) > dateKey(b) ? 1 : 0);
 const KIND_ORDER = { task: 0, event: 1, note: 2 };
 // Ticked entries sink below the open ones of their group (as seen on `date`); the order inside
 // each of the two parts is unchanged, so priorities still run from the top.
@@ -38,7 +41,7 @@ class App {
     this.store = store;
     this.clock = clock;
     this.settings = loadSettings(store.dir);   // see settings.js
-    this.screen = 'main';     // 'main' | 'month' | 'week' | 'options' (opened with F10 / Ctrl+O, not part of Tab)
+    this.screen = 'main';     // 'main' | 'month' | 'week' | 'tasks' | 'options' (opened with F10 / Ctrl+O, not part of Tab)
     this.prevScreen = 'main'; // where Esc returns from the options screen
     this.optIdx = 0;          // highlighted row: an option, or (after the options) an action
     this.search = null;       // the Find popup: { buf, cur, results, total, sel, top, page } or null
@@ -65,13 +68,25 @@ class App {
     this.calFocus = 'grid';   // 'grid' (moving between days) | 'day' (selecting inside the day panel)
     this.dayIdx = 0;          // selected entry of the highlighted day (month: day panel, week: wide column)
     this.dayTop = 0;          // its scroll offset (maintained by the renderer)
+    // all tasks screen
+    this.taskView = 0;        // index in TASK_VIEWS
+    this.taskId = null;       // selected task
+    this.taskIdx = 0;
+    this.taskTop = 0;         // scroll offset (maintained by the renderer)
+    this.taskKeep = new Set();  // ids ticked since the screen was opened: still listed, under JUST DONE
+    this.tasksFrom = 'main';  // where Esc returns to
     this.warnFiles();
   }
 
   get text() { return this.buf.join(''); }
   today() { return todayISO(this.clock()); }
-  // Where an entry without its own date goes.
-  defaultDate() { return this.screen === 'main' ? this.today() : this.calDate; }
+  // Where an entry without its own date goes. null = a task stays without a date (typed on the All Tasks
+  // screen, or being edited and it never had one).
+  defaultDate() {
+    if (this.screen === 'tasks' || (this.editing && !this.editing.date)) return null;
+    return this.onCalendar() ? this.calDate : this.today();
+  }
+  onCalendar() { return this.screen === 'month' || this.screen === 'week'; }
 
   // ---- main screen -------------------------------------------------------
 
@@ -108,6 +123,74 @@ class App {
     return flat[this.selIdx] || null;
   }
 
+  // ---- all tasks screen --------------------------------------------------
+
+  // Every task, whatever its date, once each (a deadline task is one row: its work days are not separate here).
+  // -> { sections: [{ title, list }], flat, open, overdue, today }. Also keeps the selection valid.
+  taskList() {
+    const today = this.today();
+    const all = this.store.entries.filter((e) => e.kind === 'task');
+    const open = all.filter((e) => !e.done);
+    const byDate = (a, b) => cmpDate(a, b) || b.priority - a.priority || a.id - b.id;
+    const pick = (title, ok) => ({ title, list: open.filter(ok).sort((a, b) => Number(!a.date) - Number(!b.date) || byDate(a, b)) });
+    let sections;
+    if (TASK_VIEWS[this.taskView] === 'Done') {
+      // Newest first, by the task's own date: the day it was ticked is not stored.
+      sections = [{ title: 'DONE', list: all.filter((e) => e.done).sort((a, b) => cmpDate(b, a) || b.priority - a.priority || a.id - b.id) }];
+    } else {
+      const soon = addDays(today, 7);
+      sections = TASK_VIEWS[this.taskView] === 'By date' ? [
+        pick('NO DATE', (e) => !e.date),
+        pick('OVERDUE', (e) => e.date && e.date < today),
+        pick('TODAY', (e) => e.date === today),
+        pick('NEXT 7 DAYS', (e) => e.date > today && e.date <= soon),
+        pick('LATER', (e) => e.date > soon),
+      ] : [
+        pick('HIGH !!!', (e) => e.priority === 3),
+        pick('MEDIUM !!', (e) => e.priority === 2),
+        pick('LOW !', (e) => e.priority === 1),
+        pick('NO PRIORITY', (e) => !e.priority),
+      ];
+      sections.push({ title: 'JUST DONE', list: all.filter((e) => e.done && this.taskKeep.has(e.id)).sort(byDate) });
+    }
+    sections = sections.filter((s) => s.list.length);
+    const flat = sections.flatMap((s) => s.list);
+    let idx = flat.findIndex((e) => e.id === this.taskId);
+    if (idx < 0) idx = Math.max(0, Math.min(this.taskIdx, flat.length - 1));
+    this.taskIdx = idx;
+    this.taskId = flat.length ? flat[idx].id : null;
+    return { sections, flat, open: open.length, overdue: open.filter((e) => e.date && e.date < today).length, today };
+  }
+
+  // Go to the screen, from Tab or from a lone "x" on the command line.
+  openTasks() {
+    if (this.screen !== 'tasks') { this.tasksFrom = this.screen; this.taskKeep = new Set(); }
+    this.screen = 'tasks';
+  }
+
+  // Go to the screen with this task selected (in the view that lists it).
+  showTask(e) {
+    this.openTasks();
+    this.taskView = e.done ? TASK_VIEWS.indexOf('Done') : 0;
+    this.selectTask(e.id);
+  }
+
+  // Ctrl+T: the selected task becomes a task for today. The cursor stays on its row, as when ticking.
+  taskToToday() {
+    const e = this.current();
+    if (!e || this.editing) return;
+    if (e.done) { this.say('This task is already done'); return; }
+    if (isDeadlineTask(e)) { this.say('This task has work days: press F2 to change its dates'); return; }
+    if (e.date === this.today()) { this.say('This task is already for today'); return; }
+    this.guard(() => {
+      this.store.update(e, { date: this.today() });
+      this.taskId = null;
+      this.say(`Moved to today: ${e.text}`);
+    });
+  }
+
+  selectTask(id, idx = 0) { this.taskId = id; this.taskIdx = idx; }
+
   // ---- month screen ------------------------------------------------------
 
   dayEntries(date) {
@@ -117,6 +200,7 @@ class App {
   // The entry the user is pointing at (for tick / edit / delete), or null.
   current() {
     if (this.screen === 'main') return this.selected();
+    if (this.screen === 'tasks') return this.taskList().flat[this.taskIdx] || null;
     if (this.screen === 'month' && this.calFocus !== 'day') return null;
     return this.dayEntries(this.calDate)[this.dayIdx] || null;
   }
@@ -150,7 +234,7 @@ class App {
           if (this.editing === e) this.clearInput();   // its edit line is out of date now: never save it
         });
       } else this.say('Delete cancelled');
-      if (this.screen !== 'main') this.clampDay();
+      if (this.onCalendar()) this.clampDay();
       return;
     }
 
@@ -166,14 +250,16 @@ class App {
       case 'up': case 'down': case 'left': case 'right': this.nav(key.name); break;
       case 'pageup': case 'pagedown': this.page(key.name === 'pageup' ? -1 : 1); break;
       case 'ctrl-t':
-        if (this.screen !== 'main') this.goTo(this.today());
+        if (this.onCalendar()) this.goTo(this.today());
+        else if (this.screen === 'tasks') this.taskToToday();
         break;
       case 'enter': this.submit(); break;
       case 'escape':
         if (this.buf.length || this.editing) {
           if (this.editing) this.say('Edit cancelled');
           this.clearInput();
-        } else if (this.calFocus === 'day') this.calFocus = 'grid';
+        } else if (this.screen === 'tasks') this.screen = this.tasksFrom;
+        else if (this.calFocus === 'day') this.calFocus = 'grid';
         break;
       case 'f1': this.help = true; break;
       case 'f2': case 'ctrl-e': this.startEdit(); break;
@@ -205,7 +291,7 @@ class App {
       case 'emoji': this.say('Colour emoji are not supported. For ☺ ♥ ♪ use Windows key + . (Ω tab)', 'err'); break;
       default: break;
     }
-    if (this.screen !== 'main') this.clampDay();
+    if (this.onCalendar()) this.clampDay();
   }
 
   // ---- Find popup ----------------------------------------------------------
@@ -258,13 +344,19 @@ class App {
   }
 
   // Take the user to a result. The main list is for TODAY only, so an entry that is on today's list is
-  // shown there; anything else is shown on the week view, on its own day, with the entry highlighted.
+  // shown there; a task without a date is shown on the All Tasks screen; anything else is shown on the week
+  // view, on its own day, with the entry highlighted.
   goToResult(e) {
     this.search = null;
     this.msg = null;
     if (this.view().flat.includes(e)) {
       this.screen = 'main';
       this.selId = e.id;
+      return;
+    }
+    if (!e.date) {
+      this.showTask(e);
+      this.say('Found on the All Tasks screen (no date)');
       return;
     }
     this.screen = 'week';
@@ -514,7 +606,7 @@ class App {
       this.adoptStore(store);
       this.chooser = null;
       this.welcome = null;                                    // (a first-start question is answered by this, too)
-      const copied = result ? ` ${result.copied} month ${result.copied === 1 ? 'file' : 'files'} copied.` : '';
+      const copied = result ? ` ${result.copied} notes ${result.copied === 1 ? 'file' : 'files'} copied.` : '';
       this.say(`Now using ${dir}.${copied} Your old notes stay in ${from}.${overridden ? ' (--data / DOSCHEDULE_DIR still win when given at start.)' : ''}`);
       this.warnFiles();
     } catch (err) {
@@ -553,6 +645,9 @@ class App {
     this.store = store;
     this.settings = loadSettings(store.dir);
     this.keep = new Set();
+    this.taskKeep = new Set();       // (ids start again in another Store)
+    this.selectTask(null);
+    this.taskTop = 0;
     this.selId = null;
     this.selIdx = 0;
     this.top = 0;
@@ -622,7 +717,9 @@ class App {
   }
 
   cycle(dir) {
-    this.screen = SCREENS[(SCREENS.indexOf(this.screen) + dir + SCREENS.length) % SCREENS.length];
+    const next = SCREENS[(SCREENS.indexOf(this.screen) + dir + SCREENS.length) % SCREENS.length];
+    if (next === 'tasks') this.openTasks();
+    else this.screen = next;
     this.calFocus = 'grid';
     this.dayIdx = 0;
   }
@@ -645,6 +742,11 @@ class App {
       if (!horizontal) this.move(dir === 'up' ? -1 : 1);
       return;
     }
+    if (this.screen === 'tasks') {
+      if (horizontal) this.changeTaskView(dir === 'left' ? -1 : 1);
+      else this.move(dir === 'up' ? -1 : 1);
+      return;
+    }
     if (this.screen === 'week') {
       if (dir === 'up') this.dayIdx--;
       else if (dir === 'down') this.dayIdx++;
@@ -660,8 +762,15 @@ class App {
     this.calDate = addDays(this.calDate, { up: -7, down: 7, left: -1, right: 1 }[dir]);
   }
 
+  // Another view of the All Tasks screen: starts at its top.
+  changeTaskView(dir) {
+    this.taskView = (this.taskView + dir + TASK_VIEWS.length) % TASK_VIEWS.length;
+    this.selectTask(null);
+    this.taskTop = 0;
+  }
+
   page(dir) {
-    if (this.screen === 'main') this.move(dir * 5);
+    if (!this.onCalendar()) this.move(dir * 5);
     else if (this.screen === 'month') this.goTo(addMonths(this.calDate, dir));
     else this.goTo(addDays(this.calDate, dir * 7));
   }
@@ -696,7 +805,7 @@ class App {
     const { notUtf8, skipped, copies } = this.store;
     const parts = [];
     if (copies.length) parts.push(`Copies made by a sync program, not shown (compare by hand): ${names(copies)}`);
-    if (skipped.length) parts.push(`Not shown, first line is not "# YYYY-MM": ${names(skipped)}`);
+    if (skipped.length) parts.push(`Not shown, first line is not "# YYYY-MM" (or "# No date"): ${names(skipped)}`);
     if (notUtf8.size) parts.push(`Not UTF-8 text, so never changed: ${names([...notUtf8.values()])}. Save as UTF-8 to edit`);
     if (parts.length) this.say(`${parts.join('. ')}.`, 'err');
   }
@@ -704,14 +813,32 @@ class App {
   clearInput() { this.buf = []; this.cur = 0; this.editing = null; }
 
   move(delta) {
+    if (this.screen === 'tasks') {
+      const list = this.taskList().flat;
+      if (!list.length) return;
+      const at = Math.max(0, Math.min(list.length - 1, this.taskIdx + delta));
+      this.selectTask(list[at].id, at);
+      return;
+    }
     const { flat } = this.view();
     if (!flat.length) return;
     this.selIdx = Math.max(0, Math.min(flat.length - 1, this.selIdx + delta));
     this.selId = flat[this.selIdx].id;
   }
 
+  // A lone "x" on the command line: Enter shows all tasks (while editing it is just an unfinished entry).
+  asksForTasks() { return !this.editing && /^\s*x\s*$/i.test(this.text); }
+
   submit() {
     if (!this.text.trim()) { this.enterOnEmpty(); return; }
+    if (this.asksForTasks()) {
+      this.clearInput();
+      this.openTasks();
+      this.taskView = 0;
+      this.selectTask(null);
+      this.taskTop = 0;
+      return;
+    }
     const today = this.today();
     const r = parseInput(this.text, today, this.defaultDate());
     if (!r.ok) { this.say(r.error, 'err'); return; }
@@ -720,7 +847,8 @@ class App {
     };
     const what = r.work.length
       ? `${r.kind} - due ${dateLabel(r.date, today, true)}, work ${r.work.map((d) => shortDay(d, r.date)).join(', ')}`
-      : `${r.kind} for ${dateLabel(r.date, today, true)}${r.time ? ` at ${r.time}${r.end ? `-${r.end}` : ''}` : ''}`;
+      : !r.date ? `${r.kind} without a date`
+        : `${r.kind} for ${dateLabel(r.date, today, true)}${r.time ? ` at ${r.time}${r.end ? `-${r.end}` : ''}` : ''}`;
     const tip = r.timeIgnored ? ' - no time saved: only events (o) take a time' : '';
     const wasEditing = Boolean(this.editing);
     const oldWork = wasEditing ? [...(this.editing.work || [])] : [];
@@ -733,6 +861,13 @@ class App {
       // An entry moved to another day (or turned into another kind) is no longer "pinned" to the main
       // list by an earlier add or tick: the main list follows its rules again.
       if (before && (before.date !== e.date || before.kind !== e.kind)) this.keep.delete(e.id);
+      if (!e.date && this.screen !== 'tasks') { this.showTask(e); return; }   // edited, then Tab: it is only listed there
+      if (this.screen === 'tasks') {
+        if (e.kind !== 'task') { this.say(`${this.msg.text} (not a task, so not on this list)`); return; }
+        if (!this.taskList().flat.includes(e)) this.taskView = 0;   // a new task, added while looking at the finished ones
+        this.taskId = e.id;
+        return;
+      }
       if (this.screen !== 'main') {
         const stays = appearsOn(e, this.calDate);   // still on the highlighted day?
         if (!stays) {                                // otherwise jump to where it landed:
@@ -766,7 +901,8 @@ class App {
     const date = this.viewedDay();
     this.guard(() => {
       const outcome = this.store.toggle(e, date);
-      this.keep.add(e.id);
+      const tasks = this.screen === 'tasks';
+      if (tasks) { this.taskKeep.add(e.id); this.taskId = null; } else this.keep.add(e.id);
       // The ticked entry sinks to the bottom of its group: the cursor stays on this row (the next
       // entry moves up under it), so a run of Enter presses ticks a run of entries.
       if (this.screen === 'main') this.selId = null;
@@ -774,8 +910,8 @@ class App {
         'session-done': 'Work session done',
         'session-open': 'Work session reopened',
         'all-done': 'All work sessions done - task complete',
-        'task-done': isDeadlineTask(e) ? 'Task done' : null,
-        'task-open': isDeadlineTask(e) ? 'Task reopened' : null,
+        'task-done': tasks || isDeadlineTask(e) ? 'Task done' : null,
+        'task-open': tasks || isDeadlineTask(e) ? 'Task reopened' : null,
       };
       if (says[outcome]) this.say(says[outcome]);
     });
@@ -792,16 +928,17 @@ class App {
     const work = onWorkDay ? [...e.work.filter((d) => d !== viewed), viewed] : e.work;
     const head = `${SYMBOLS[e.kind]}${'!'.repeat(e.priority)} `;
     const time = e.time ? timeLabel(e) : '';
-    const when = isDeadlineTask(e) ? `>${e.date} ${work.map((d) => `@${d}`).join(' ')}` : e.date;
+    const when = isDeadlineTask(e) ? `>${e.date} ${work.map((d) => `@${d}`).join(' ')}` : e.date || '';
     // The usual line ends with the date (and the time). If the text holds another date or time, that one would
     // be read first, so pressing Enter would move the entry: then the time goes first and the date gets a ">".
     const usual = `${head}${e.text} ${when}${time ? ` ${time}` : ''}`;
-    const line = this.readsBack(usual, e) ? usual : `${head}${time ? `${time} ` : ''}${e.text} ${isDeadlineTask(e) ? when : `>${e.date}`}`;
+    const line = !e.date || this.readsBack(usual, e) ? usual : `${head}${time ? `${time} ` : ''}${e.text} ${isDeadlineTask(e) ? when : `>${e.date}`}`;
     this.buf = Array.from(line);
     this.cur = this.buf.length;
     this.say(onWorkDay
       ? 'Move this work day: Ctrl+W, then type its new day (e.g. @thu). Esc cancels'
-      : 'Editing - Enter saves, Esc cancels');
+      : e.date ? 'Editing - Enter saves, Esc cancels'
+        : 'Editing - type a date to add one (e.g. >fri), Enter saves, Esc cancels');
   }
 
   // Would saving `line` unchanged give entry `e` back exactly as it is?
@@ -813,8 +950,12 @@ class App {
   }
 
   // The day the user is looking at: the real today on the main list, the highlighted day on the
-  // calendars. Ticking, moving and deleting a deadline task all act on this day.
-  viewedDay() { return this.screen === 'main' ? this.today() : this.calDate; }
+  // calendars. Ticking, moving and deleting a deadline task all act on this day. The All Tasks screen lists
+  // whole tasks, so there it is the selected task's own date (the deadline): never a single work day.
+  viewedDay() {
+    if (this.screen === 'tasks') { const e = this.current(); return e ? e.date : this.today(); }
+    return this.screen === 'main' ? this.today() : this.calDate;
+  }
 
   // Del on a work day of a deadline task deletes only that work session (confirmDay); anywhere
   // else (the deadline, an overdue day, plain entries) it deletes the whole entry.
@@ -832,4 +973,4 @@ class App {
   }
 }
 
-module.exports = { App, dayOrder };
+module.exports = { App, dayOrder, TASK_VIEWS };

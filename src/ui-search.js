@@ -56,7 +56,7 @@ function searchLines(app, W, H) {
     let content;
     if (e) {
       const on = s.top + i === s.sel;
-      const row = fit(`${on ? '>' : ' '} ${symbol(e, e.date)} ${longDate(e.date)}  ${withTime(e)}`, textW);
+      const row = fit(`${on ? '>' : ' '} ${symbol(e, e.date)} ${e.date ? longDate(e.date) : 'No date'}  ${withTime(e)}`, textW);
       content = on ? raw(row, c.button) : box(row);
     } else {
       content = box(' '.repeat(textW));

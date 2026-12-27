@@ -8,6 +8,12 @@
 //   - [o] ! See the dentist      event           [ø] = event has passed / attended
 //   - [-] Check that website     note
 //
+// Tasks without a date (typed on the All Tasks screen; their `date` is null) are in <dir>/no-date.md:
+//
+//   # No date
+//
+//   - [ ] ! Learn to juggle
+//
 // Lines the app doesn't understand are kept as 'raw' entries so hand edits are never lost; so are the
 // words you add to a day's heading and the blank lines between your own lines.
 //
@@ -34,6 +40,9 @@ function changedOnDisk(file) {
 }
 
 const FILE_RE = /^(\d{4}-\d{2})\.md$/;
+const NO_DATE = 'no-date';                 // the "month" of tasks without a date: <dir>/no-date.md
+const NO_DATE_FILE = `${NO_DATE}.md`;
+const NO_DATE_TITLE_RE = /^#\s+no date\s*$/i;
 const YEAR_DIR_RE = /^\d{4}$/;
 const TITLE_RE = /^#\s+\d{4}-\d{2}\s*$/;
 const SECTION_RE = /^##\s+(\d{4}-\d{2}-\d{2})\b/;
@@ -50,10 +59,13 @@ const workSuffix = (e) => (e.work && e.work.length
   : '');
 const ENTRY_RE = /^[-*]\s+\[( |x|X|o|O|ø|-)\]\s*(?:(!{1,3})(?:\s+|$))?(.*)$/;
 
-const monthOf = (date) => date.slice(0, 7);
+const monthOf = (date) => (date ? date.slice(0, 7) : NO_DATE);
+const keyOf = (file) => path.basename(file, '.md');              // "2026-03", or NO_DATE
+const titleOf = (key) => (key === NO_DATE ? 'No date' : key);
+const isTitle = (line, key) => (key === NO_DATE ? NO_DATE_TITLE_RE : TITLE_RE).test(line);
 const markOf = (e) => (e.kind === 'task' ? (e.done ? 'x' : ' ') : e.kind === 'event' ? (e.done ? 'ø' : 'o') : '-');
 
-// Is this one of our month files? Its first line that is not blank is the title "# YYYY-MM" (an empty file
+// Is this one of our month files? Its first line that is not blank is the title "# YYYY-MM" ("# No date" in no-date.md; an empty file
 // counts too: there is nothing in it to lose). Other files that merely have a month's name are someone
 // else's: they are never read, rewritten or deleted.
 function isNotesFile(file) {
@@ -72,14 +84,14 @@ function isNotesFile(file) {
     return err.code !== 'ENOENT';
   }
   const first = head.split(/\r?\n/).find((line) => line.trim());
-  return first === undefined || TITLE_RE.test(first);
+  return first === undefined || isTitle(first, keyOf(file));
 }
 
 // A copy of a month file made by a sync program when two computers changed it at once, e.g.
 // "2026-03 (Laptop's conflicted copy 2026-10-23).md" or "2026-03 (1).md". Never read: only reported.
-const COPY_RE = /^\d{4}-\d{2}\b.*(?:conflict|copy|\(\d+\)).*\.md$/i;
+const COPY_RE = /^(?:\d{4}-\d{2}|no-date)\b.*(?:conflict|copy|\(\d+\)).*\.md$/i;
 
-// Every month file (YYYY-MM.md) in a data folder, in year folders or loose in the folder itself.
+// Every month file (YYYY-MM.md) in a data folder, in year folders or loose in the folder itself, and no-date.md.
 // -> { notes: [our month files], other: [files only named like one], copies: [likely sync copies of one] }
 function scanMonthFiles(dir) {
   const named = [];
@@ -92,6 +104,7 @@ function scanMonthFiles(dir) {
     if (ent.isDirectory() && YEAR_DIR_RE.test(ent.name)) {
       for (const f of fs.readdirSync(path.join(dir, ent.name))) look(path.join(dir, ent.name), f);
     } else if (ent.isFile()) {
+      if (ent.name === NO_DATE_FILE) named.push(path.join(dir, ent.name));
       look(dir, ent.name);
     }
   }
@@ -105,7 +118,7 @@ function scanMonthFiles(dir) {
 const monthFilesIn = (dir) => scanMonthFiles(dir).notes;
 
 function notOurs(file, key) {
-  return new Error(`${file} is not a DOSchedule notes file (its first line is not "# ${key}"), so it is left alone. Move or rename it to save entries for ${key}`);
+  return new Error(`${file} is not a DOSchedule notes file (its first line is not "# ${titleOf(key)}"), so it is left alone. Move or rename it to save entries ${key === NO_DATE ? 'without a date' : `for ${key}`}`);
 }
 
 class Store {
@@ -122,7 +135,7 @@ class Store {
     this.nextId = 1;
   }
 
-  // Every month file (YYYY-MM.md) on disk: in year folders, or loose in the data folder.
+  // Every month file (YYYY-MM.md) on disk: in year folders, or loose in the data folder; and no-date.md.
   _monthFiles() { return monthFilesIn(this.dir); }
 
   _forget() {
@@ -182,14 +195,14 @@ class Store {
     // into only one of them: stop and let the person decide which one is right.
     const seen = new Map();
     for (const file of files) {
-      const key = path.basename(file).slice(0, 7);
+      const key = keyOf(file);
       if (seen.has(key)) {
         throw new Error(`two files hold the notes of ${key}: ${seen.get(key)} and ${file}. Keep one of them (copy what you need from the other by hand), then start again`);
       }
       seen.set(key, file);
     }
     for (const file of files) {
-      const key = path.basename(file).slice(0, 7);
+      const key = keyOf(file);
       const bytes = fs.readFileSync(file);
       let text;
       try { text = UTF8.decode(bytes); } catch {
@@ -211,7 +224,7 @@ class Store {
 
   // A line that is not an entry: kept in its day, or before the first day (the preamble).
   _keep(line, date, key) {
-    if (date) this.entries.push({ id: this.nextId++, kind: 'raw', line, date, loadedFrom: key });
+    if (date || key === NO_DATE) this.entries.push({ id: this.nextId++, kind: 'raw', line, date, loadedFrom: key });
     else {
       if (!this.preamble.has(key)) this.preamble.set(key, []);
       this.preamble.get(key).push(line);
@@ -220,10 +233,12 @@ class Store {
 
   _parse(text, key) {
     let date = null;
+    const undated = key === NO_DATE;
+    let started = false;   // no-date.md: something was read (blank lines right after the title are not kept)
     let blanks = 0;   // blank lines not yet kept: only those followed by another of your lines are
     for (const line of text.split(/\r?\n/)) {
       if (!line.trim()) { blanks++; continue; }
-      if (TITLE_RE.test(line)) { blanks = 0; continue; }
+      if (isTitle(line, key)) { blanks = 0; continue; }
       let m = SECTION_RE.exec(line);
       if (m) {
         date = m[1];
@@ -231,10 +246,12 @@ class Store {
         blanks = 0;                       // (_render writes the blank line before a heading itself)
         continue;
       }
-      if (date || this.preamble.has(key)) for (; blanks > 0; blanks--) this._keep('', date, key);
+      if (date || started || this.preamble.has(key)) for (; blanks > 0; blanks--) this._keep('', date, key);
       blanks = 0;
+      started = undated;
       m = ENTRY_RE.exec(line);
-      if (m && date) {
+      // Without a day only tasks make sense: an event or note written into no-date.md by hand stays a plain line.
+      if (m && (date || (undated && /[ x]/i.test(m[1])))) {
         const mark = m[1].toLowerCase();
         const kind = mark === 'o' || mark === 'ø' ? 'event' : mark === '-' ? 'note' : 'task';
         let text = m[3].trim();
@@ -248,7 +265,7 @@ class Store {
           end = t[2] ? pad2time(t[2]) : null;
           text = text.slice(t[0].length).trim();
         }
-        const w = kind === 'task' ? WORK_RE.exec(text) : null;
+        const w = kind === 'task' && date ? WORK_RE.exec(text) : null;
         if (w) {
           work = w[1].split(/,\s*/).sort();
           workDone = w[2] ? w[2].split(/,\s*/).filter((d) => work.includes(d)).sort() : [];
@@ -274,11 +291,19 @@ class Store {
   }
 
   pathFor(key) {
+    if (key === NO_DATE) return path.join(this.dir, NO_DATE_FILE);
     return this.paths.get(key) || path.join(this.dir, key.slice(0, 4), `${key}.md`);
   }
 
   _render(key) {
     const mine = this.entries.filter((e) => monthOf(e.date) === key);
+    const lineOf = (e) => (e.kind === 'raw'
+      ? e.line
+      : `- [${markOf(e)}] ${e.priority ? `${'!'.repeat(e.priority)} ` : ''}${timePrefix(e)}${e.text}${workSuffix(e)}`);
+    if (key === NO_DATE) {
+      while (mine.length && isBlank(mine[mine.length - 1])) mine.pop();
+      return mine.some((e) => !isBlank(e)) ? `${[`# ${titleOf(key)}`, '', ...mine.map(lineOf)].join('\n')}\n` : null;
+    }
     const pre = this.preamble.get(key) || [];
     const days = [...new Set(mine.map((e) => e.date))].sort().map((date) => {
       const rows = mine.filter((e) => e.date === date);
@@ -290,11 +315,7 @@ class Store {
     if (pre.length) lines.push('', ...pre);
     for (const { date, rows } of days) {
       lines.push('', this.headings.get(date) || `## ${date} ${fullWeekday(date)}`);
-      for (const e of rows) {
-        lines.push(e.kind === 'raw'
-          ? e.line
-          : `- [${markOf(e)}] ${e.priority ? `${'!'.repeat(e.priority)} ` : ''}${timePrefix(e)}${e.text}${workSuffix(e)}`);
-      }
+      for (const e of rows) lines.push(lineOf(e));
     }
     return `${lines.join('\n')}\n`;
   }
@@ -344,7 +365,7 @@ class Store {
     const timed = kind === 'event' && time;
     const e = {
       id: this.nextId++, kind, priority, done: false, text, date,
-      work: kind === 'task' && work ? work : [], workDone: [],
+      work: kind === 'task' && date && work ? work : [], workDone: [],
       time: timed ? time : null, end: timed && end ? end : null,
     };
     this.entries.push(e);
@@ -359,7 +380,7 @@ class Store {
     const oldMonth = monthOf(e.date);
     Object.assign(e, fields);
     if (e.kind !== before.kind || e.kind === 'note') e.done = false;
-    if (e.kind !== 'task' || !e.work) e.work = [];
+    if (e.kind !== 'task' || !e.date || !e.work) e.work = [];
     // sessions only survive for days that are still work days
     e.workDone = (e.workDone || []).filter((d) => e.work.includes(d));
     if (e.kind !== 'event' || !e.time) { e.time = null; e.end = null; }   // only events have times

@@ -16,7 +16,7 @@ const tail = (s, w) => {
 
 const label = (e) => `[${e.name}]`;
 const here = (dir) => (dir === DRIVES ? 'This computer (drives)' : dir);
-const files = (n) => `${n} month ${n === 1 ? 'file' : 'files'}`;
+const files = (n) => `${n} notes ${n === 1 ? 'file' : 'files'}`;
 
 function chooserLines(app, W, H) {
   const c = dialogColors();

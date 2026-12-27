@@ -11,6 +11,7 @@
 * **Dates, in all the ways.** Tomorrow, >fri, 14.3.2026, 3/14/26, March 14, in 2 weeks, with live preview showing how your entry will be read.
 * **Priorities and times.** With color tags, and times typed as 14:30 or 2pm.
 * **Deadline tasks with sessions.** Because the deadline day isn't the work day.
+* **All Tasks screen.** Type `x` and press Enter to see every task in one list. Tasks you add there need no date: give them one when you're ready.
 * **Month and week calendars.** Plan your week and month, and see them at a glance.
 * **Instantly find anything.** Results appear as you type. Capitals and accents don't matter.
 * **Retro look.** Five color schemes paying homage to the classics, plus a Plain ASCII mode for terminals that can't draw the box characters.
@@ -70,16 +71,16 @@ Type at the bottom and press **Enter**:
 | `o Dentist tomorrow 14:30`  | an event, tomorrow at 14:30      |
 | `- Ask Sam about the trip`  | a note                           |
 
-Then: **Up / Down** select an entry and **Enter** on an empty line ticks it off. **Tab** switches between the main list, month calendar and week calendar. **/** searches everything. **?** shows help. **F10** opens the options. **Ctrl+Q** quits.
+Then: **Up / Down** select an entry and **Enter** on an empty line ticks it off. **Tab** switches between the main list, month calendar, week calendar and All Tasks. Typing `x` and pressing **Enter** opens All Tasks, too. **/** searches everything. **?** shows help. **F10** opens the options. **Ctrl+Q** quits.
 
 ## Top 10 tips
 
 1. **Start with a symbol.** `x` for a task, `o` for an event, and `-` for a note. 
-2. **Write the date.** There are many ways to do it, anywhere in the sentence, after the starting symbol. Without a date, the entry defaults to today.
+2. **Write the date.** There are many ways to do it, anywhere in the sentence, after the starting symbol. Without a date, the entry defaults to today (on the All Tasks screen, a task stays without a date).
 3. **Use `!`, `!!` and `!!!` for what matters.** Most color schemes also show priority in color.
 4. **Tick with Enter.** Done items sink to the bottom. Made a mistake? Press Enter again to un-tick it, **F2** to edit, **Del** to delete (it asks first).
 5. **For deadlines, say when you'll work on it.** `x Write review >fri @wed @thu` puts the work on Wednesday and Thursday with the Friday deadline, and you tick each session separately.
-6. **Tab moves you around.** Press Tab to see the month and week views. If a message says "(not on today's list)", the entry was saved for another day.
+6. **Tab moves you around.** Press Tab to see the month and week views and the All Tasks screen. If a message says "(not on today's list)", the entry was saved for another day.
 7. **Can't find something? Press `/`.** Results appear as you type. Old and finished entries are included.
 8. **Make it comfortable (F10).** Pick a color scheme, choose how many days of notes the main list shows, or switch to Plain ASCII.
 9. **Back up your notes!** Copy the folder periodically. A folder in a cloud service helps too, but it's not a real backup: a deleted note is deleted everywhere. Use DOSchedule on one computer at a time, so two computers never change the same month at once. "Delete all data" can't be undone inside the program.
@@ -96,7 +97,7 @@ Then: **Up / Down** select an entry and **Enter** on an empty line ticks it off.
 
 A line above the command line shows **exactly how your entry will be read** before you press Enter. Ticked entries sink to the bottom, greyed out. Press Enter on a ticked entry to un-tick it.
 
-**Dates** go anywhere in the text. No date means today (or the highlighted day on a calendar):
+**Dates** go anywhere in the text. No date means today (or the highlighted day on a calendar; on the All Tasks screen, a task is saved without a date):
 
 ```
 tomorrow    >fri    in 3 days    in 2 weeks
@@ -124,15 +125,19 @@ To move a session, look at that day, press **F2**, press **Ctrl+W** to remove th
 
 ## The screens
 
-**Tab** goes main list, month, week (**Shift+Tab** goes back). Typing at the bottom adds an entry on all three.
+**Tab** goes main list, month, week, All Tasks (**Shift+Tab** goes back). Typing at the bottom adds an entry on all four.
 
 * **Main list (today):** today's tasks, **overdue** tasks (date in red), deadline tasks on their work days, today's events, and notes from today and the last 7 days (you can change this in the options). Entries for other days are saved and shown on the calendars.
 * **Month calendar:** weeks start on Monday. Arrows move the highlighted day, **PgUp / PgDn** change month, **Ctrl+T** jumps to today, **Enter** opens the day's list. Typing adds to the highlighted day.
 * **Week calendar:** the highlighted day is a wide column with everything in full. Left / Right change day, Up / Down select an entry, **PgUp / PgDn** change week.
+* **All Tasks:** every task, with or without a date. Type `x` alone and press **Enter** to open it from the main list or a calendar; **Esc** on an empty line goes back.
+  * **No date needed:** a task you type here is saved without a date, unless you write one. It isn't shown on the main list or the calendars until it has a date. **F2** edits it, so you can add a date. **Ctrl+T** moves the selected task to today.
+  * **Three views:** **Left / Right** switches between *By date*, *By priority* and *Done*. A task you tick stays at the bottom, under *Just done*, until you leave the screen.
+  * **Deadline tasks** are listed once, with their work days: Enter finishes the whole task and Del deletes all of it. To tick or delete a single session, use the main list or a calendar.
 
 ## Find
 
-Press **/** (or **Ctrl+F**) and type. All words must match, in any order, and capitals and accents don't matter (`cuprija` finds "ćuprija"). Up / Down choose, **Enter** goes there, **Esc** closes.
+Press **/** (or **Ctrl+F**) and type. All words must match, in any order, and capitals and accents don't matter (`cuprija` finds "ćuprija"). Up / Down choose, **Enter** goes there, **Esc** closes. Finished tasks are found too. A task without a date opens on the All Tasks screen.
 
 ## Keys
 
@@ -140,6 +145,7 @@ Press **/** (or **Ctrl+F**) and type. All words must match, in any order, and ca
 |----------------------------|-----------------------------------------------------|
 | Tab / Shift+Tab            | next / previous screen                              |
 | Up / Down, PgUp / PgDn     | select an entry                                     |
+| `x`, then Enter            | open the All Tasks screen                           |
 | Enter (empty line)         | tick a task / mark an event as passed               |
 | Enter (with text)          | add the entry (or save it while editing)            |
 | F2 or Ctrl+E               | edit the selected entry                             |
@@ -159,7 +165,7 @@ Up / Down pick a row, Left / Right change it, Esc closes. Changes are saved at o
 * **Color scheme:** Classic, Blue, Amber, Green or Light.
 * **Frame style:** *DOS lines*, or *Plain ASCII* if your terminal shows `?` or boxes instead.
 * **Notes on the main list:** today only, or the last 1, 3, 7 (default), 14, 30 days, or all.
-* **Start with:** the main list, the month calendar or the week calendar.
+* **Start with:** the main list, the month calendar, the week calendar or All Tasks.
 * **Choose notes folder...:** opens a folder browser. **Enter** opens a folder, **Backspace** goes up, **N** makes a new folder, **T** lets you type a path, and **Space** uses the folder shown at the top. You can copy your notes along. Nothing is ever moved or deleted.
 * **Use the automatic notes folder:** goes back to the default folder.
 * **Delete all data...:** deletes all your notes files, including anything you wrote in them by hand, after two confirmations. **[ No ]** is selected by default.
@@ -190,7 +196,9 @@ One Markdown file per month, with one section per day. You can read them in any 
 
 `[ ]` open task, `[x]` done, `[o]` event, `[ø]` event that has passed, `[-]` note. Everything is saved after every change.
 
-If you edit a file by hand, keep its first line (`# 2026-03`) and save it as UTF-8 text. Otherwise DOSchedule leaves that file alone and tells you so when it starts.
+Tasks without a date are in one more file, `no-date.md`, which starts with the line `# No date`.
+
+If you edit a file by hand, keep its first line (`# 2026-03` or `# No date`) and save it as UTF-8 text. Otherwise DOSchedule leaves that file alone and tells you so when it starts.
 
 ## The philosophy behind DOSchedule
 
